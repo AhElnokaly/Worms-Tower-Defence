@@ -1,0 +1,6 @@
+{
+  "name": "Burrow Bastion: Worms Tower Defense",
+  "description": "A stylized 2.5D hybrid tower defense, tactical artillery, and destructible terrain strategy game for mobile and desktop browsers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
