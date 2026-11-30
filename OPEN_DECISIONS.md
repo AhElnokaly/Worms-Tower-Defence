@@ -50,7 +50,7 @@
 ### `OD-02`: Tower Selling Refund & Rapid-Sale Anti-Exploit Penalty
 - **Decision ID:** `OD-02`
 - **Topic:** Tower sell refund percentage and mid-wave sell anti-exploit (`implementation_plan_v2.md` Section 18)
-- **Current situation:** `src/game/rules/simulation.ts` L459 currently refunds a flat `70%` (`Math.round(tower.spent * 0.7)`) at any time with no cooldown or mid-wave penalty.
+- **Current situation:** `src/game/rules/simulation.ts` L455–459 (`sellTower`) currently computes a flat `70%` refund via `Math.round((def.cost + branchCost) * 0.7)`—looking up `def.cost` from `TOWERS_CATALOG[tower.defId]` and `branchCost` from `def.upgrades.find((u) => u.id === tower.branch)?.cost ?? 0` (`TowerInstance` does not store a cumulative `spent` field)—at any time with no cooldown or mid-wave penalty.
 - **Why it matters:** A high flat mid-wave refund encourages "tower teleportation" (building on Left flank, firing, selling, and rebuilding on Right flank within the same wave), breaking positional strategy.
 - **Available options:**
   - *Option A (Standard `65%` + Rapid Mid-Wave `45%` Penalty — `PROPOSED`):* Refund **`65%`** of invested Scrap normally (`Lv.1–3`), dropping to **`45%`** if sold `< 3.0s` after active-wave placement/upgrade, plus a **`1.5s` firing-commit lock** after firing.
@@ -58,7 +58,7 @@
   - *Option C (Retain Flat `70%`):* Keep current `simulation.ts` behavior unchanged.
 - **Pros and cons:** Option A protects accidental misbuilds between waves while neutralizing mid-wave juggling exploits; Option B punishes legitimate emergency mid-wave pivots; Option C remains exploitable.
 - **Recommended option:** **Option A (`65%` normal / `45%` rapid mid-wave, `PROPOSED`)**.
-- **Consequences:** Requires tracking `lastBuiltOrUpgradedAtSec` and `lastFiredAtSec` on `TowerInstance` and displaying exact refund amount in the Phase 6 Tower Inspector.
+- **Consequences:** Requires computing total invested Scrap across V2 `Lv.1–3` levels (e.g., summing `levels[0..level-1].cost` or tracking `investedScrap`), tracking `lastBuiltOrUpgradedAtSec` and `lastFiredAtSec` on `TowerInstance`, and displaying exact refund amount in the Phase 6 Tower Inspector.
 - **Dependencies:** `T3-04`, `T6-04`, `T7-01`.
 - **User approval required:** **Yes**.
 - **Current status:** `OPEN — PROPOSED`
@@ -76,7 +76,7 @@
   - *Option C (`0%` Total Loss, Recoverable on Rebuild):* Tower disappears or disables until deck is rebuilt (`100%` loss if un-rebuilt).
 - **Pros and cons:** Option A keeps matches recoverable after a sudden Boss shockwave while still punishing neglect (`30%` Scrap lost + lost position until wave end); Option B may cause instant restarts on Wave 5; Option C risks soft-locking players low on Scrap.
 - **Recommended option:** **Option A (`70%` Salvage, `PROPOSED`)**.
-- **Consequences:** `StructureManager` collapse handler must check bound `pad_il_1`/`pad_ir_1` towers and credit `Math.round(tower.spent * 0.7)` before clearing the pad.
+- **Consequences:** `StructureManager` collapse handler must check bound `pad_il_1`/`pad_ir_1` towers and credit `70%` of total invested Scrap (`Math.round(investedScrap * 0.7)`, summing V2 `Lv.1–3` costs analogously to `(def.cost + branchCost)` in current `sellTower`) before clearing the pad.
 - **Dependencies:** `T4-01`, `T4-03`, `T7-01`.
 - **User approval required:** **Yes**.
 - **Current status:** `OPEN — PROPOSED`
@@ -206,14 +206,14 @@
 ### `OD-11`: Server Validation of Incoming Multiplayer Commands
 - **Decision ID:** `OD-11`
 - **Topic:** Depth of server-side validation on `POST /api/rooms/:code/command` (`implementation_plan_v2.md` Section 24)
-- **Current situation:** `server.ts` L306–329 validates command `type`, stamps `player` (`'P1' | 'P2'`), and deduplicates `cmdId`, while L11 rejects unknown levels against an outdated `VALID_LEVELS` array (`sunken_terraces`, `canyon_crossfire`, `frostfang_ridge`).
-- **Why it matters:** Current `server.ts` will reject `green_valley` room creation with HTTP `400`, while full economy/balance cheat prevention is impossible without running `GameSimulation` on the server.
+- **Current situation:** `server.ts` L290–315 validates incoming command payloads (`cmdId` string `1..64` chars, `type` in `VALID_CMD_TYPES`), stamps `player` (`1 | 2`), and deduplicates `cmdId`, while `POST /api/rooms` (`server.ts` L106–109) checks `body.levelId` against an outdated `VALID_LEVELS` `Set` (`'sunken_terraces'`, `'canyon_cross_section'`, `'frostfang_ridge'` at L11) and silently falls back to `'sunken_terraces'` (HTTP `201`) whenever an unrecognized `levelId` such as `'green_valley'` is requested.
+- **Why it matters:** Because `POST /api/rooms` silently substitutes `'sunken_terraces'` instead of returning an error, requesting a `green_valley` room creates a 2P room configured for the wrong legacy isometric map, while full economy/balance cheat prevention is impossible without running `GameSimulation` on the server.
 - **Available options:**
-  - *Option A (Schema + Level + Player-Stamp Validation in MVP; Full Gameplay Validation in V1.1 — `PROPOSED`):* Update `VALID_LEVELS` to include `green_valley`, enforce strict TypeScript payload schema checks (finite numbers, allowed command enum, `player` spoofing prevention), and leave Scrap/CD anti-cheat for V1.1 server authority (`OD-08`).
+  - *Option A (Schema + Level + Player-Stamp Validation in MVP; Full Gameplay Validation in V1.1 — `PROPOSED`):* Update `VALID_LEVELS` to include `green_valley` (and optionally return HTTP `400` on unknown `levelId` instead of silently defaulting to `'sunken_terraces'`), enforce strict TypeScript payload schema checks (finite numbers, allowed command enum, `player` spoofing prevention), and leave Scrap/CD anti-cheat for V1.1 server authority (`OD-08`).
   - *Option B (Full Server Economy Validation in MVP):* Duplicate `canBuildTowerAt` / economy checks inside `server.ts`.
 - **Pros and cons:** Option A stops malformed payloads and unblocks `green_valley` co-op cleanly without duplicating simulation rules across client and server; Option B risks drift between client rules and duplicate server checks.
 - **Recommended option:** **Option A (Schema + `green_valley` Whitelist in MVP, `PROPOSED`)**.
-- **Consequences:** Fast, low-risk Phase 7 update in `server.ts` (`T7-03`).
+- **Consequences:** Fast, low-risk Phase 7 update in `server.ts` (`T7-03`) ensuring `green_valley` rooms preserve `levelId: 'green_valley'` instead of silently falling back to `'sunken_terraces'`.
 - **Dependencies:** `OD-08`, `T7-03`.
 - **User approval required:** **Confirm MVP Scope**.
 - **Current status:** `OPEN — PROPOSED`

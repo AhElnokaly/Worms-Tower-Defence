@@ -523,7 +523,7 @@
 - **Task ID:** `T7-03`
 - **Title:** Update `server.ts` `VALID_LEVELS`, V2 command whitelist, and deterministic match seed relay
 - **Description:** Update `server.ts` L11 (`VALID_LEVELS` → include `green_valley`), extend `NetCommand` validation to relay `REPAIR_STRUCTURE`, `REPAIR_CITADEL`, and `SET_TARGETING`, emit deterministic `rngSeed` on room join, and document client-side 1P independence (`OD-08`–`OD-11`).
-- **Reason:** Current `server.ts` rejects `green_valley` (`400 Invalid levelId`) and doesn't recognize V2 structure/targeting commands.
+- **Reason:** Current `server.ts` (`POST /api/rooms` L106–109) silently falls back to `'sunken_terraces'` when `'green_valley'` is requested (because `'green_valley'` is missing from `VALID_LEVELS` at L11) and `VALID_CMD_TYPES` doesn't recognize V2 structure/targeting commands.
 - **Relevant source files:** `server.ts`, `src/game/net/multiplayerClient.ts`, `src/game/types.ts`
 - **Expected files (new):** None
 - **Dependencies:** `T4-04`, `T6-04`
